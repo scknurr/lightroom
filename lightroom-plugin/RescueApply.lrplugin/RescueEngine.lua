@@ -231,15 +231,27 @@ local function batchRead(S, kind, photos, keys, nilFill, required)
   return res
 end
 
+-- Name lookups go through a per-list index (lower-cased name -> first object), built on first use.
+-- Scanning with getName() per lookup is O(children) SDK calls each time, which made planning take
+-- days once a parent keyword ("Rescue|Tags") had ~10,000 children. Lists are replaced, not mutated,
+-- when the child cache is invalidated, so an index keyed by the list table stays correct.
+local nameIndexes = setmetatable({}, { __mode = 'k' })
+
 local function findNamed(S, list, lowerName)
   if type(list) ~= 'table' then return nil end
-  for _, obj in ipairs(list) do
-    local ok, name = LrTasks.pcall(function() return obj:getName() end)
-    if ok and type(name) == 'string' and S.U.lower(name) == lowerName then
-      return obj
+  local index = nameIndexes[list]
+  if not index then
+    index = {}
+    for _, obj in ipairs(list) do
+      local ok, name = LrTasks.pcall(function() return obj:getName() end)
+      if ok and type(name) == 'string' then
+        local lower = S.U.lower(name)
+        if index[lower] == nil then index[lower] = obj end
+      end
     end
+    nameIndexes[list] = index
   end
-  return nil
+  return index[lowerName]
 end
 
 local function objKey(obj)
